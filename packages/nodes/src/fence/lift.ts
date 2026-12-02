@@ -94,6 +94,7 @@ export function resolveFenceLiftElevationForNodes(
     },
     levelBase + (nodes[node.id] ? floorConstructionLift(nodes, nodes[node.id]!) : 0),
     nodes,
+    nodes,
     point,
   )
 }
