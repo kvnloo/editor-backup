@@ -1,7 +1,8 @@
 'use client'
 
 import {
-  getSlabMaxElevation,
+  getSlabElevationAtPoint,
+  hasSlabSlope,
   resolveLevelId,
   type SlabNode,
   useLiveNodeOverrides,
@@ -67,6 +68,12 @@ export const SlabHoleEditor: React.FC<{ slabId: SlabNode['id']; holeIndex: numbe
     }
   }, [slabId])
 
+  const slabHasSlope = Boolean(slab && hasSlabSlope(slab))
+  const sampleSlabSurfaceHeight = useCallback(
+    (x: number, z: number) => (slab ? getSlabElevationAtPoint(slab, x, z) : 0),
+    [slab],
+  )
+
   if (!(slab && hole) || hole.length < 3 || metadata?.source !== 'manual') return null
 
   return (
@@ -79,7 +86,8 @@ export const SlabHoleEditor: React.FC<{ slabId: SlabNode['id']; holeIndex: numbe
       onPolygonChange={handlePolygonChange}
       onPolygonPreview={handlePolygonPreview}
       polygon={hole}
-      surfaceHeight={getSlabMaxElevation(slab)}
+      surfaceHeight={slab.elevation}
+      surfaceHeightAt={slabHasSlope ? sampleSlabSurfaceHeight : undefined}
     />
   )
 }

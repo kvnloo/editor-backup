@@ -384,6 +384,36 @@ describe('sloped slab support, raycasting, dirtying, usage-field & authoring', (
     }
   })
 
+  test('authorScene allows a steep ramp that overlaps a wall only at its low landing', () => {
+    const payload = authorScenePayload.parse({
+      levels: [
+        {
+          name: 'Ground',
+          walls: [{ id: 'w1', start: [0, 0], end: [0, 4], height: 2.4, thickness: 0.2 }],
+          slabs: [
+            {
+              name: 'Entry Ramp',
+              // Low edge along x = 0 (overlaps w1 at elevation ~0.1m <= 1.2m), rises east to ~2.41m at x = 4
+              polygon: RAMP_POLYGON,
+              top: 0.1,
+              thickness: 0.15,
+              slope: { direction: 0, pitch: 30 },
+            },
+          ],
+        },
+      ],
+    })
+    const building = BuildingNode.parse({ id: 'building_0', parentId: 'site_0', children: [] })
+    const site = SiteNode.parse({ id: 'site_0', children: [building.id] })
+    const outcome = authorScene(
+      { [site.id]: site, [building.id]: building },
+      { payload },
+      { activeLevelId: null },
+    )
+    expect(outcome.result.defects.some((d) => d.code === 'slab_over_wall')).toBe(false)
+    expect(outcome.result.slabs).toBe(1)
+  })
+
   test('authorScene flags slab_over_wall when a sloped slab high end exceeds half the wall height', () => {
     const payload = authorScenePayload.parse({
       levels: [

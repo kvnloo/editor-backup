@@ -1,7 +1,8 @@
 'use client'
 
 import {
-  getSlabMaxElevation,
+  getSlabElevationAtPoint,
+  hasSlabSlope,
   resolveLevelId,
   type SlabNode,
   useLiveNodeOverrides,
@@ -158,6 +159,12 @@ export const SlabBoundaryEditor: React.FC<{ slabId: SlabNode['id'] }> = ({ slabI
     [slabId],
   )
 
+  const slabHasSlope = Boolean(slab && hasSlabSlope(slab))
+  const sampleSlabSurfaceHeight = useCallback(
+    (x: number, z: number) => (slab ? getSlabElevationAtPoint(slab, x, z) : 0),
+    [slab],
+  )
+
   if (!slab?.polygon || slab.polygon.length < 3) return null
 
   return (
@@ -172,7 +179,8 @@ export const SlabBoundaryEditor: React.FC<{ slabId: SlabNode['id'] }> = ({ slabI
       onPolygonPreview={handlePolygonPreview}
       polygon={slab.polygon}
       resolvePlanPoint={resolvePolygonEditorPlanPoint}
-      surfaceHeight={getSlabMaxElevation(slab)}
+      surfaceHeight={slab.elevation}
+      surfaceHeightAt={slabHasSlope ? sampleSlabSurfaceHeight : undefined}
     />
   )
 }
