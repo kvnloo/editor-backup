@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { authorScene } from '../../agent-operations/author-scene'
 import { authorScenePayload } from '../../agent-tools/author-scene'
+import { selectSlabSupportForItem } from '../../lib/item-slab-support'
 import { getRenderableSlabPolygon } from '../../lib/slab-polygon'
 import {
   BuildingNode,
@@ -672,5 +673,77 @@ describe('sloped slab support, raycasting, dirtying, usage-field & authoring', (
     const dirty: string[] = []
     markSlabChangeDependents(deckBefore, deckAfter, nodes, (id) => dirty.push(id))
     expect(dirty).toContain(stair.id)
+  })
+
+  test('selectSlabSupportForItem respects ground pin and platform-over-base precedence', () => {
+    const base = SlabNode.parse({
+      id: 'slab_base',
+      parentId: 'level_0',
+      plateRole: 'base',
+      polygon: [
+        [0, 0],
+        [4, 0],
+        [4, 4],
+        [0, 4],
+      ],
+      elevation: 0.1,
+      thickness: 0.1,
+    })
+    const platform = SlabNode.parse({
+      id: 'slab_platform',
+      parentId: 'level_0',
+      plateRole: 'platform',
+      polygon: [
+        [0, 0],
+        [4, 0],
+        [4, 4],
+        [0, 4],
+      ],
+      elevation: 0.4,
+      thickness: 0.1,
+    })
+    const fp = {
+      position: [2, 0, 2] as [number, number, number],
+      dimensions: [0.6, 0.8, 0.6] as [number, number, number],
+      rotation: [0, 0, 0] as [number, number, number],
+    }
+    const groundPick = selectSlabSupportForItem([base, platform], fp, (slab) => slab.polygon, {
+      preferredSlabId: 'ground',
+    })
+    expect(groundPick).toBeUndefined()
+
+    const platformPick = selectSlabSupportForItem([base, platform], fp, (slab) => slab.polygon, {
+      preferredSlabId: base.id,
+    })
+    expect(platformPick?.id).toBe(platform.id)
+  })
+
+  test('overhead sloped slab whose underside sits above fixed wallTop along the wall is excluded as a ceiling slab', () => {
+    // Cap overhangs wall start by 0.04m (within wall-cap slack): global low end is 2.58 - 0.10 = 2.48 < 2.5,
+    // but along the wall [0.04, 4.0] the underside is >= 2.62 - 0.10 = 2.52 >= 2.5.
+    const overheadRamp = SlabNode.parse({
+      id: 'slab_overhead_ramp',
+      parentId: 'level_0',
+      polygon: [
+        [0, -0.1],
+        [4, -0.1],
+        [4, 0.1],
+        [0, 0.1],
+      ],
+      elevation: 2.58,
+      thickness: 0.1,
+      slope: { direction: 0, pitch: 45 },
+    })
+    const wall = WallNode.parse({
+      id: 'wall_under_high_end',
+      parentId: 'level_0',
+      start: [0.04, 0],
+      end: [4, 0],
+      height: 2.5,
+      thickness: 0.2,
+    })
+    const support = computeWallSlabSupport(wall, [overheadRamp], [wall])
+    expect(support.electedSlabId).toBeNull()
+    expect(support.elevation).toBe(0)
   })
 })

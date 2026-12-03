@@ -257,4 +257,25 @@ describe('anchor-relative slab presets', () => {
     )
     expect(lowClamped).toEqual({ direction: 0, pitch: 20 })
   })
+
+  test('clampSlabSlope rejects non-finite slope inputs safely', () => {
+    const level = LevelNode.parse({ id: 'level_nan', height: 2.5, children: ['slab_nan'] })
+    const slab = SlabNode.parse({
+      id: 'slab_nan',
+      parentId: level.id,
+      polygon: [
+        [0, 0],
+        [4, 0],
+        [4, 2],
+        [0, 2],
+      ],
+      elevation: 0.1,
+      thickness: 0.1,
+    })
+    const nodes = { [level.id]: level, [slab.id]: slab }
+    expect(clampSlabSlope(nodes, slab, { direction: 0, pitch: Number.NaN })).toBeUndefined()
+    expect(
+      clampSlabSlope(nodes, slab, { direction: Number.POSITIVE_INFINITY, pitch: 10 }),
+    ).toBeUndefined()
+  })
 })

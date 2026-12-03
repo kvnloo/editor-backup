@@ -1170,7 +1170,16 @@ export const PolygonEditor: React.FC<PolygonEditorProps> = ({
           const isHighlighted = isDragging || isHovered || isLinkedHighlighted
           const arrowX = midpoint[0] + outwardNormal[0] * EDGE_ARROW_OFFSET
           const arrowZ = midpoint[1] + outwardNormal[1] * EDGE_ARROW_OFFSET
-          const localEdgeY = edgeHandleYAt(midpoint[0], midpoint[1])
+          const edgeStart = displayPolygon[index]
+          const edgeEnd = displayPolygon[(index + 1) % displayPolygon.length]
+          const edgeStartY = edgeStart
+            ? edgeHandleYAt(edgeStart[0], edgeStart[1])
+            : edgeHandleYAt(midpoint[0], midpoint[1])
+          const edgeEndY = edgeEnd ? edgeHandleYAt(edgeEnd[0], edgeEnd[1]) : edgeStartY
+          const edgeDy = edgeEndY - edgeStartY
+          const localEdgeY = (edgeStartY + edgeEndY) / 2
+          const edgeLength3D = Math.hypot(length, edgeDy)
+          const edgePitch = Math.atan2(edgeDy, length)
 
           const beginEdgeDrag = (e: { button: number; pointerId: number }) => {
             const start = displayPolygon[index]
@@ -1206,8 +1215,8 @@ export const PolygonEditor: React.FC<PolygonEditorProps> = ({
                 layers={EDITOR_LAYER}
                 position={[midpoint[0], localEdgeY, midpoint[1]]}
                 raycast={NO_RAYCAST}
-                rotation={[0, rotationY, 0]}
-                scale={[length, EDGE_HANDLE_HEIGHT, EDGE_HANDLE_THICKNESS]}
+                rotation={[0, rotationY, edgePitch]}
+                scale={[edgeLength3D, EDGE_HANDLE_HEIGHT, EDGE_HANDLE_THICKNESS]}
               >
                 <meshBasicMaterial
                   color={isHighlighted ? EDGE_ARROW_HOVER_COLOR : EDGE_ARROW_COLOR}

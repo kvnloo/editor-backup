@@ -196,7 +196,13 @@ export function clampSlabSlope(
   slab: SlabNode,
   proposedSlope: SlabSlope | undefined,
 ): SlabSlope | undefined {
-  if (!proposedSlope) return undefined
+  if (
+    !proposedSlope ||
+    !Number.isFinite(proposedSlope.pitch) ||
+    !Number.isFinite(proposedSlope.direction)
+  ) {
+    return undefined
+  }
   const pitch = Math.min(Math.max(proposedSlope.pitch, 0), MAX_SLAB_SLOPE_DEGREES)
   if (pitch <= 1e-6) return undefined
   const direction = normalizeSlabSlopeDirection(proposedSlope.direction)
@@ -207,22 +213,37 @@ export function clampSlabSlope(
   const plane = getSlabSlopePlane(candidate)
   if (plane.span <= 1e-6) return { direction, pitch }
 
-  const slopedUpper = slabElevationUpperBound(nodes, candidate)
   const currentElevation = slab.elevation ?? 0.05
-  if (!Number.isFinite(slopedUpper) || currentElevation <= slopedUpper + 1e-9) {
-    return { direction, pitch }
+  const fitsPitch = (testPitch: number): boolean => {
+    const upper = slabElevationUpperBound(nodes, {
+      ...slab,
+      slope: testPitch > 1e-6 ? { direction, pitch: testPitch } : undefined,
+    })
+    return !Number.isFinite(upper) || currentElevation <= upper + 1e-9
   }
 
-  // Derive the exact span along the uphill direction to the highest overlapping
-  // plane-bound wall rather than capping against the slab's full polygon span.
-  const wallLocalRise = Math.max(0, flatUpper - slopedUpper)
-  const wallSpan = plane.grade > 1e-9 ? wallLocalRise / plane.grade : 0
-  if (wallSpan <= 1e-6) return { direction, pitch }
+  if (fitsPitch(pitch)) {
+    return { direction, pitch }
+  }
+  if (!fitsPitch(0)) {
+    return undefined
+  }
 
-  const maxRise = Math.max(0, flatUpper - currentElevation)
-  const maxPitch = (Math.atan(maxRise / wallSpan) * 180) / Math.PI
-  // Floor to 0.01° so rounding never overshoots flatUpper.
-  const clampedPitch = Math.floor(Math.min(pitch, maxPitch) * 100) / 100
+  // Binary search exact max pitch across arbitrary multi-wall / multi-height layouts.
+  let lo = 0
+  let hi = pitch
+  for (let iter = 0; iter < 16; iter++) {
+    const mid = (lo + hi) / 2
+    if (fitsPitch(mid)) {
+      lo = mid
+    } else {
+      hi = mid
+    }
+  }
+  // Prefer nearest 0.01° when it still fits so clean integer limits are not truncated by 0.01°.
+  const roundedHi = Math.round(lo * 100) / 100
+  const clampedPitch =
+    roundedHi <= pitch && fitsPitch(roundedHi) ? roundedHi : Math.floor(lo * 100) / 100
   if (clampedPitch <= 1e-4) return undefined
   return { direction, pitch: clampedPitch }
 }

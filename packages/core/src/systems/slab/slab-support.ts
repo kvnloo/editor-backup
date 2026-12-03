@@ -1186,12 +1186,30 @@ function computeWallSlabSupportUncached(
     thickness: Math.max(wallLike.thickness ?? DEFAULT_WALL_THICKNESS, 0),
   })
   const activeCandidates = candidates.filter(
-    ({ slab, elevation, polygon }) =>
-      slab.id === preferredSlabId ||
-      !(
-        elevation - slab.thickness >= wallTop - 1e-6 &&
+    ({ slab, effectiveSlab, elevation, polygon, perPolyline }) => {
+      if (slab.id === preferredSlabId) return true
+      let minOverlapElevation = elevation
+      if (hasSlabSlope(effectiveSlab)) {
+        const plane = getSlabSlopePlane(effectiveSlab)
+        let sampledMin = Number.POSITIVE_INFINITY
+        for (let pi = 0; pi < perPolyline.length; pi++) {
+          const line = polylines[pi]!
+          for (const [startDist, endDist] of perPolyline[pi]!) {
+            const p0 = polylinePointAt(line, startDist)
+            const p1 = polylinePointAt(line, endDist)
+            const e0 = sampleSlabSlopePlane(plane, p0.x, p0.y)
+            const e1 = sampleSlabSlopePlane(plane, p1.x, p1.y)
+            if (e0 < sampledMin) sampledMin = e0
+            if (e1 < sampledMin) sampledMin = e1
+          }
+        }
+        if (Number.isFinite(sampledMin)) minOverlapElevation = sampledMin
+      }
+      return !(
+        minOverlapElevation - slab.thickness >= wallTop - 1e-6 &&
         footprintOnWallBody(polygon, polylines[0]!, offsets)
-      ),
+      )
+    },
   )
 
   const faceDatum: WallSlabSupport['faceDatum'] = { a: [], b: [] }
@@ -1315,6 +1333,7 @@ function computeWallSlabSupportUncached(
       u: number,
       v: number,
       mid: number,
+      maxElev?: number | null,
     ): {
       slabId: string
       sloped: boolean
@@ -1333,6 +1352,7 @@ function computeWallSlabSupportUncached(
       for (const c of pool) {
         if (!coversAt(c, pi, mid)) continue
         const midElev = elevAt(c, pi, mid)
+        if (maxElev != null && midElev > maxElev + SUPPORT_ELEVATION_EPSILON) continue
         if (
           !best ||
           midElev > best.midElev + 1e-9 ||
@@ -1479,22 +1499,7 @@ function computeWallSlabSupportUncached(
           }
         }
 
-        const electPool =
-          maxElevation == null
-            ? normCandidates
-            : normCandidates.filter((c) => {
-                for (let pi = 0; pi < polylines.length; pi++) {
-                  if (
-                    coversAt(c, pi, mid) &&
-                    elevAt(c, pi, mid) <= maxElevation + SUPPORT_ELEVATION_EPSILON
-                  ) {
-                    return true
-                  }
-                }
-                return false
-              })
-
-        if (electPool === normCandidates) {
+        if (maxElevation == null) {
           if (segWinnerPick) {
             recordCarry(
               segWinnerPick.slabId,
@@ -1505,9 +1510,11 @@ function computeWallSlabSupportUncached(
             )
           }
         } else {
-          const eCenter = pickHighest(electPool, 0, u, v, mid)
-          const eLeft = polylines.length >= 3 ? pickHighest(electPool, 1, u, v, mid) : null
-          const eRight = polylines.length >= 3 ? pickHighest(electPool, 2, u, v, mid) : null
+          const eCenter = pickHighest(normCandidates, 0, u, v, mid, maxElevation)
+          const eLeft =
+            polylines.length >= 3 ? pickHighest(normCandidates, 1, u, v, mid, maxElevation) : null
+          const eRight =
+            polylines.length >= 3 ? pickHighest(normCandidates, 2, u, v, mid, maxElevation) : null
           if (eLeft && eRight) {
             const pick = (eLeft.e0 + eLeft.e1) / 2 <= (eRight.e0 + eRight.e1) / 2 ? eLeft : eRight
             recordCarry(

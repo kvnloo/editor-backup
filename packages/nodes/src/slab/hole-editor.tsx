@@ -11,7 +11,7 @@ import {
 } from '@pascal-app/core'
 import { PolygonEditor } from '@pascal-app/editor'
 import { useViewer } from '@pascal-app/viewer'
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 
 /**
  * Phase 5 Stage D — slab hole editor (registry-driven).
@@ -70,7 +70,10 @@ export const SlabHoleEditor: React.FC<{ slabId: SlabNode['id']; holeIndex: numbe
   }, [slabId])
 
   const slabHasSlope = Boolean(slab && hasSlabSlope(slab))
-  const slopePlane = slabHasSlope && slab ? getSlabSlopePlane(slab) : null
+  const slopePlane = useMemo(
+    () => (slabHasSlope && slab ? getSlabSlopePlane(slab) : null),
+    [slabHasSlope, slab],
+  )
   const sampleSlabSurfaceHeight = useCallback(
     (x: number, z: number) => (slopePlane ? sampleSlabSlopePlane(slopePlane, x, z) : 0),
     [slopePlane],
@@ -88,7 +91,7 @@ export const SlabHoleEditor: React.FC<{ slabId: SlabNode['id']; holeIndex: numbe
       onPolygonChange={handlePolygonChange}
       onPolygonPreview={handlePolygonPreview}
       polygon={hole}
-      surfaceHeight={slab.elevation}
+      surfaceHeight={slab.elevation ?? 0.05}
       surfaceHeightAt={slabHasSlope ? sampleSlabSurfaceHeight : undefined}
     />
   )

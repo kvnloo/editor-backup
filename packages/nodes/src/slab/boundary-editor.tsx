@@ -21,7 +21,7 @@ import {
   useInteractionScope,
 } from '@pascal-app/editor'
 import { useViewer } from '@pascal-app/viewer'
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 
 /**
  * Phase 5 Stage D — slab boundary editor (registry-driven).
@@ -161,7 +161,10 @@ export const SlabBoundaryEditor: React.FC<{ slabId: SlabNode['id'] }> = ({ slabI
   )
 
   const slabHasSlope = Boolean(slab && hasSlabSlope(slab))
-  const slopePlane = slabHasSlope && slab ? getSlabSlopePlane(slab) : null
+  const slopePlane = useMemo(
+    () => (slabHasSlope && slab ? getSlabSlopePlane(slab) : null),
+    [slabHasSlope, slab],
+  )
   const sampleSlabSurfaceHeight = useCallback(
     (x: number, z: number) => (slopePlane ? sampleSlabSlopePlane(slopePlane, x, z) : 0),
     [slopePlane],
@@ -181,7 +184,7 @@ export const SlabBoundaryEditor: React.FC<{ slabId: SlabNode['id'] }> = ({ slabI
       onPolygonPreview={handlePolygonPreview}
       polygon={slab.polygon}
       resolvePlanPoint={resolvePolygonEditorPlanPoint}
-      surfaceHeight={slab.elevation}
+      surfaceHeight={slab.elevation ?? 0.05}
       surfaceHeightAt={slabHasSlope ? sampleSlabSurfaceHeight : undefined}
     />
   )

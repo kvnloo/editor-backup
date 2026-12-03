@@ -71,46 +71,50 @@ export type SlabSupportOptions = {
   maxElevation?: number | null
 }
 
+/** Rendered polygons may come from the placement cache or a headless scene snapshot. */
 export function selectSlabSupportForItem(
-  slabs: readonly SlabNode[],
+  slabs: Iterable<SlabNode>,
   footprint: Footprint,
   getPolygon: SlabPolygonResolver,
-  options?: SlabSupportOptions,
+  options: SlabSupportOptions = {},
 ): SlabNode | undefined {
-  const preferredSlabId = options?.preferredSlabId
-  const maxElevation = options?.maxElevation
-  const [px, , pz] = footprint.position
+  const { maxElevation, preferredSlabId } = options
+  if (maxElevation == null && preferredSlabId === 'ground') return undefined
 
-  const eligible = (slab: SlabNode, renderedPolygon: [number, number][]): boolean => {
-    if (!slabSupportsItemFootprint(slab, footprint, renderedPolygon)) return false
+  const [px, , pz] = footprint.position
+  let highest: SlabNode | undefined
+  let highestElevation = Number.NEGATIVE_INFINITY
+  let preferred: SlabNode | undefined
+  let covering: SlabNode | undefined
+  let coveringElevation = Number.NEGATIVE_INFINITY
+  let prefersBase = false
+
+  for (const slab of slabs) {
+    if (slab.id === preferredSlabId && slab.plateRole === 'base') prefersBase = true
+    const renderedPolygon = getPolygon(slab)
+    if (!slabSupportsItemFootprint(slab, footprint, renderedPolygon)) continue
     if (
       maxElevation != null &&
       getSlabMinElevationForFootprint(slab, footprint, renderedPolygon) >
         maxElevation + SUPPORT_ELEVATION_EPSILON
     ) {
-      return false
+      continue
     }
-    return true
+    const elevation = sampleSlabSlopePlane(getSlabSlopePlane(slab), px, pz)
+    if (!highest || elevation > highestElevation) {
+      highest = slab
+      highestElevation = elevation
+    }
+    if (slab.id === preferredSlabId) preferred = slab
+    if (slab.plateRole === 'platform' && (!covering || elevation > coveringElevation)) {
+      covering = slab
+      coveringElevation = elevation
+    }
   }
 
-  if (preferredSlabId) {
-    const preferred = slabs.find((slab) => slab.id === preferredSlabId)
-    if (preferred && eligible(preferred, getPolygon(preferred))) {
-      return preferred
-    }
+  if (maxElevation == null) {
+    if (prefersBase && covering) return covering
+    if (preferred) return preferred
   }
-
-  let best: SlabNode | undefined
-  let bestElevation = Number.NEGATIVE_INFINITY
-  for (const slab of slabs) {
-    const renderedPolygon = getPolygon(slab)
-    if (!eligible(slab, renderedPolygon)) continue
-    const plane = getSlabSlopePlane(slab)
-    const elevation = sampleSlabSlopePlane(plane, px, pz)
-    if (elevation > bestElevation) {
-      bestElevation = elevation
-      best = slab
-    }
-  }
-  return best
+  return highest
 }

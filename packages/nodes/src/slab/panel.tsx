@@ -519,6 +519,8 @@ export function SlabPanel() {
             <>
               <SliderControl
                 label={i18n._({ id: 'node.slab.panel.direction', message: 'Direction' })}
+                max={360}
+                min={0}
                 onChange={handleSlopeDirectionChange}
                 precision={0}
                 step={1}
