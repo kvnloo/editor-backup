@@ -72,7 +72,7 @@ import { DEFAULT_LEVEL_HEIGHT, resolveCeilingHeight } from '../services/level-he
 import { planRoofLevel } from '../services/roof-level'
 import { CEILING_DRAW_OFFSET } from '../services/storey'
 import { resolveRoofElevation } from '../systems/roof/roof-elevation'
-import { getSlabElevationAtPoint, hasSlabSlope } from '../systems/slab/slab-slope'
+import { getSlabSlopePlane, sampleSlabSlopePlane } from '../systems/slab/slab-slope'
 import { stairArrivalOpening } from '../systems/stair/stair-footprint'
 import {
   getMaxWallCurveOffset,
@@ -1326,27 +1326,28 @@ export function authorScene(
         autoFromWalls: false,
         slope: s.slope && s.slope.pitch > 0 ? s.slope : undefined,
       }
-      const slabIsSloped = hasSlabSlope(slabLike)
+      const slabPlane = getSlabSlopePlane(slabLike)
+      const slabIsSloped = slabPlane.sloped
       const maxOverlapTop = (wf: Vec2[]): number => {
         if (!slabIsSloped) return s.top
         const overlap = intersection(polygon, wf)
         let maxTop = Number.NEGATIVE_INFINITY
         for (const poly of overlap) {
           for (const [vx, vz] of poly.outer) {
-            const top = getSlabElevationAtPoint(slabLike, vx, vz)
+            const top = sampleSlabSlopePlane(slabPlane, vx, vz)
             if (top > maxTop) maxTop = top
           }
         }
         if (Number.isFinite(maxTop)) return maxTop
         for (const [vx, vz] of wf) {
           if (pointInPolygon([vx, vz], polygon, true)) {
-            const top = getSlabElevationAtPoint(slabLike, vx, vz)
+            const top = sampleSlabSlopePlane(slabPlane, vx, vz)
             if (top > maxTop) maxTop = top
           }
         }
         for (const [vx, vz] of polygon) {
           if (pointInPolygon([vx, vz], wf, true)) {
-            const top = getSlabElevationAtPoint(slabLike, vx, vz)
+            const top = sampleSlabSlopePlane(slabPlane, vx, vz)
             if (top > maxTop) maxTop = top
           }
         }

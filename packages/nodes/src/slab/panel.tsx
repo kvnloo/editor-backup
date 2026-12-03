@@ -332,6 +332,7 @@ export function SlabPanel() {
   const slopePlane = getSlabSlopePlane(node)
   const slopePitch = slopePlane.sloped ? (node.slope?.pitch ?? 0) : 0
   const slopeDirection = normalizeSlabSlopeDirection(node.slope?.direction ?? 0)
+  const gradeToDegrees = (grade: number) => (Math.atan(grade) * 180) / Math.PI
   const slopePresets = [
     {
       label: i18n._({ id: 'node.slab.panel.slopeFlat', message: 'Flat (0°)' }),
@@ -339,15 +340,15 @@ export function SlabPanel() {
     },
     {
       label: i18n._({ id: 'node.slab.panel.slopeDrainage', message: 'Drainage (2%)' }),
-      pitch: 1.1,
+      pitch: gradeToDegrees(0.02),
     },
     {
       label: i18n._({ id: 'node.slab.panel.slopeAdaRamp', message: 'Ramp 1:12' }),
-      pitch: 4.8,
+      pitch: gradeToDegrees(1 / 12),
     },
     {
       label: i18n._({ id: 'node.slab.panel.slopeDriveway', message: 'Driveway (12%)' }),
-      pitch: 6.8,
+      pitch: gradeToDegrees(0.12),
     },
   ]
 

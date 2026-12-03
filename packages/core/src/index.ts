@@ -1225,6 +1225,7 @@ export {
   type SlabPlaneRayHit,
   type SlabSlopeInput,
   type SlabSlopePlane,
+  sampleSlabSlopePlane,
   slabSlopeEqual,
 } from './systems/slab/slab-slope'
 export {

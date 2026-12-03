@@ -510,4 +510,167 @@ describe('sloped slab support, raycasting, dirtying, usage-field & authoring', (
     expect(clamped.clamped).toBe(false)
     expect(clamped.elevation).toBeCloseTo(0.5, 4)
   })
+
+  test('clampSlabElevationForWalls clamps a ramp-carried segment even when a flat floor wins wall election', () => {
+    const flatFloor = SlabNode.parse({
+      id: 'slab_flat_winner',
+      parentId: 'level_0',
+      polygon: [
+        [0, -1],
+        [7, -1],
+        [7, 1],
+        [0, 1],
+      ],
+      elevation: 0.1,
+      thickness: 0.15,
+    })
+    const ramp = SlabNode.parse({
+      id: 'slab_ramp_tail',
+      parentId: 'level_0',
+      polygon: [
+        [7, -1],
+        [10, -1],
+        [10, 1],
+        [7, 1],
+      ],
+      elevation: 1.5,
+      thickness: 0.15,
+      slope: { direction: 0, pitch: 26.565 }, // rise = 1.5m over 3m -> high end 3.0m > storey 2.5m
+    })
+    const wall = WallNode.parse({
+      id: 'wall_shared',
+      parentId: 'level_0',
+      start: [0, 0],
+      end: [10, 0],
+      thickness: 0.2,
+    })
+    const clamped = clampSlabElevationForWalls(1.5, ramp, [wall], [flatFloor, ramp], 2.5)
+    expect(clamped.clamped).toBe(true)
+    expect(clamped.elevation).toBeLessThanOrEqual(0.85)
+  })
+
+  test('sloped election pools equal-height flat slabs so two 30% flats still beat a 40% higher flat', () => {
+    const flatA = SlabNode.parse({
+      id: 'slab_flat_a',
+      parentId: 'level_0',
+      polygon: [
+        [0, -1],
+        [3, -1],
+        [3, 1],
+        [0, 1],
+      ],
+      elevation: 0.5,
+      thickness: 0.15,
+    })
+    const flatB = SlabNode.parse({
+      id: 'slab_flat_b',
+      parentId: 'level_0',
+      polygon: [
+        [3, -1],
+        [6, -1],
+        [6, 1],
+        [3, 1],
+      ],
+      elevation: 0.5,
+      thickness: 0.15,
+    })
+    const higherFlat = SlabNode.parse({
+      id: 'slab_flat_high',
+      parentId: 'level_0',
+      polygon: [
+        [6, -1],
+        [10, -1],
+        [10, 1],
+        [6, 1],
+      ],
+      elevation: 0.8,
+      thickness: 0.15,
+    })
+    const lowRampUnder = SlabNode.parse({
+      id: 'slab_low_ramp',
+      parentId: 'level_0',
+      polygon: [
+        [0, -1],
+        [4, -1],
+        [4, 1],
+        [0, 1],
+      ],
+      elevation: 0.05,
+      thickness: 0.1,
+      slope: { direction: 0, pitch: 5 },
+    })
+    const wall = WallNode.parse({
+      id: 'wall_pooled',
+      parentId: 'level_0',
+      start: [0, 0],
+      end: [10, 0],
+      thickness: 0.2,
+    })
+    const withoutRamp = computeWallSlabSupport(wall, [flatA, flatB, higherFlat], [wall])
+    const withRamp = computeWallSlabSupport(wall, [flatA, flatB, higherFlat, lowRampUnder], [wall])
+    expect(withoutRamp.elevation).toBeCloseTo(0.5, 4)
+    expect(withRamp.elevation).toBeCloseTo(0.5, 4)
+  })
+
+  test('pointer cap excludes overhanging downhill corners over a hole in a sloped ramp', () => {
+    const ramp = makeRamp({
+      elevation: 0.5,
+      slope: { direction: 0, pitch: 30 },
+    })
+    const holedRamp = SlabNode.parse({
+      ...ramp,
+      id: 'slab_holed_ramp',
+      holes: [
+        [
+          [0, 0],
+          [0.5, 0],
+          [0.5, 2],
+          [0, 2],
+        ],
+      ],
+    })
+    const mgr = new SpatialGridManager()
+    mgr.handleNodeCreated(holedRamp, 'level_0')
+    // Solid contact starts at x=0.5 (elev ~0.789m); cap at 0.65m must reject the ramp despite downhill corner over hole at x=0.1
+    const support = mgr.getSlabSupportForItem(
+      'level_0',
+      [0.7, 0, 1.0],
+      [1.2, 0.8, 0.8],
+      [0, 0, 0],
+      0.65,
+    )
+    expect(support.slabId).toBeNull()
+  })
+
+  test('editing a sloped deck polygon invalidates deck-attached stairs via markSlabChangeDependents', () => {
+    const deckBefore = makeRamp({ elevation: 0.2, slope: { direction: 0, pitch: 15 } })
+    const deckAfter = SlabNode.parse({
+      ...deckBefore,
+      polygon: [
+        [-1, 0],
+        [4, 0],
+        [4, 2],
+        [-1, 2],
+      ],
+    })
+    const stair = StairNode.parse({
+      id: 'stair_deck_ref',
+      parentId: 'level_0',
+      position: [6, 0, 1],
+      rotation: 0,
+      deckSlabId: deckBefore.id,
+      children: [],
+    })
+    const level = LevelNode.parse({
+      id: 'level_0',
+      children: [deckAfter.id, stair.id],
+    })
+    const nodes = { [level.id]: level, [deckAfter.id]: deckAfter, [stair.id]: stair } as Record<
+      string,
+      AnyNode
+    >
+    const dirty: string[] = []
+    markSlabChangeDependents(deckBefore, deckAfter, nodes, (id) => dirty.push(id))
+    expect(dirty).toContain(stair.id)
+  })
 })

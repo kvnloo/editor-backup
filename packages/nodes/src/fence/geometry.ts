@@ -8,11 +8,12 @@ import {
   floorConstructionLift,
   type GeometryContext,
   getMaterialPresetByRef,
-  getSlabElevationAtPoint,
+  getSlabSlopePlane,
   hasSlabSlope,
   liftedManualSlab,
   plateLevelContext,
   type SlabNode,
+  sampleSlabSlopePlane,
 } from '@pascal-app/core'
 import {
   applyMaterialPresetToMaterials,
@@ -203,7 +204,10 @@ export function buildFenceGeometry(
       : null
 
   const sampledSupport = slopedHostSlab
-    ? (x: number, z: number) => getSlabElevationAtPoint(slopedHostSlab, x, z)
+    ? (() => {
+        const plane = getSlabSlopePlane(slopedHostSlab)
+        return (x: number, z: number) => sampleSlabSlopePlane(plane, x, z)
+      })()
     : followsTerrain && !node.supportSlabId && ctx?.supportHeightAt
       ? (x: number, z: number) =>
           Math.max(

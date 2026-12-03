@@ -17,10 +17,10 @@ import {
 } from '../wall/wall-frame'
 import { MIN_WALL_HEIGHT, wallFollowsStorey } from '../wall/wall-top'
 import {
-  getSlabElevationAtPoint,
   getSlabMaxElevation,
   getSlabSlopePlane,
   hasSlabSlope,
+  sampleSlabSlopePlane,
 } from './slab-slope'
 
 export type SlabElevationClamp = {
@@ -96,14 +96,17 @@ export function clampSlabElevationForWalls(
       0,
       nodes,
     )
+    const carriedMax = support.carriedMaxBySlab?.[slab.id]
     if (
+      carriedMax !== undefined ||
       support.electedSlabId === slab.id ||
       Math.abs(support.elevation - effectiveProbed) <= WALL_SLAB_ELEVATION_POOL_EPSILON
     ) {
-      // Subtract only the rise actually reached along this overlapping wall
-      // (so a wall meeting only the low end of a long ramp does not over-clamp).
+      // Track the highest segment endpoint carried by the edited slab on this wall
+      // (even if a flat floor wins the wall election) and enforce MIN_WALL_HEIGHT there.
+      const highestOnWall = carriedMax !== undefined ? carriedMax : support.elevation
       const wallLocalRise =
-        rise > 0 ? Math.max(0, Math.min(rise, support.elevation - effectiveProbed)) : 0
+        rise > 0 ? Math.max(0, Math.min(rise, highestOnWall - effectiveProbed)) : 0
       const wallBound = flatBound - wallLocalRise
       if (wallBound < tightestBound) tightestBound = wallBound
     }
@@ -573,6 +576,8 @@ export type WallSlabSupport = {
   /** Room-facing bottoms; independent of the hosted-child support datum. */
   faceDatum: { a: WallSlabSupportSegment[]; b: WallSlabSupportSegment[] }
   faceBottom: { a: WallSlabSupportSegment[]; b: WallSlabSupportSegment[] }
+  /** Highest baseSegment endpoint carried by each slab ID (populated on sloped walls). */
+  carriedMaxBySlab?: Readonly<Record<string, number>>
 }
 
 export type WallSlabSupportSegment = {
@@ -990,6 +995,7 @@ export function computeWallSlabSupport(
         a: resolveWallFaceBottom(faceDatum.a, baseSegments, elevation),
         b: resolveWallFaceBottom(faceDatum.b, baseSegments, elevation),
       },
+      ...(raw.carriedMaxBySlab ? { carriedMaxBySlab: raw.carriedMaxBySlab } : {}),
     }
   }
   if (results.size >= 512) results.clear()
@@ -1192,23 +1198,29 @@ function computeWallSlabSupportUncached(
   const baseSegments: WallSlabSupportSegment[] = []
   let elevation = levelBase
   let electedSlabId: string | null = null
+  let carriedMaxBySlab: Record<string, number> | undefined
 
   if (activeCandidates.some((candidate) => hasSlabSlope(candidate.effectiveSlab))) {
+    carriedMaxBySlab = {}
     // Sloped-slab path: sample slab plane elevations directly along wall
     // polylines and emit sloped `WallSlabSupportSegment` runs (`endElevation`)
     // so walls sitting on or crossing a ramp follow the slab surface cleanly.
-    const normCandidates = activeCandidates.map((candidate) => ({
-      ...candidate,
-      sloped: hasSlabSlope(candidate.effectiveSlab),
-      normIntervals: candidate.perPolyline.map((intervals, polylineIndex) => {
-        const lineLength = polylineLengths[polylineIndex]!
-        if (lineLength < 1e-9) return [] as LengthInterval[]
-        return intervals.map(
-          ([intervalStart, intervalEnd]) =>
-            [intervalStart / lineLength, intervalEnd / lineLength] as LengthInterval,
-        )
-      }),
-    }))
+    const normCandidates = activeCandidates.map((candidate) => {
+      const plane = getSlabSlopePlane(candidate.effectiveSlab)
+      return {
+        ...candidate,
+        plane,
+        sloped: plane.sloped,
+        normIntervals: candidate.perPolyline.map((intervals, polylineIndex) => {
+          const lineLength = polylineLengths[polylineIndex]!
+          if (lineLength < 1e-9) return [] as LengthInterval[]
+          return intervals.map(
+            ([intervalStart, intervalEnd]) =>
+              [intervalStart / lineLength, intervalEnd / lineLength] as LengthInterval,
+          )
+        }),
+      }
+    })
 
     const rawCuts = [0, 1]
     for (const candidate of normCandidates) {
@@ -1237,7 +1249,7 @@ function computeWallSlabSupportUncached(
     const elevAt = (candidate: (typeof normCandidates)[number], pi: number, t: number) => {
       if (!candidate.sloped) return candidate.elevation
       const pt = polylinePointAt(polylines[pi]!, t * polylineLengths[pi]!)
-      return getSlabElevationAtPoint(candidate.effectiveSlab, pt.x, pt.y)
+      return sampleSlabSlopePlane(candidate.plane, pt.x, pt.y)
     }
 
     const linearCrossing = (
@@ -1255,15 +1267,42 @@ function computeWallSlabSupportUncached(
       return a + (b - a) * frac
     }
 
-    type SlabCarry = { slabId: string; length: number; maxElevation: number }
-    const slabCarry = new Map<string, SlabCarry>()
-    const recordCarry = (slabId: string, length: number, maxElev: number) => {
-      const existing = slabCarry.get(slabId)
+    type SlabCarry = {
+      slabId: string
+      length: number
+      maxElevation: number
+      flatElevation?: number
+    }
+    const slopedCarry = new Map<string, SlabCarry>()
+    const flatCarryPools: SlabCarry[] = []
+    const recordCarry = (
+      slabId: string,
+      sloped: boolean,
+      length: number,
+      maxElev: number,
+      flatElev?: number,
+    ) => {
+      if (!sloped && flatElev !== undefined) {
+        const pool = flatCarryPools.find(
+          (entry) =>
+            entry.flatElevation !== undefined &&
+            Math.abs(entry.flatElevation - flatElev) <= WALL_SLAB_ELEVATION_POOL_EPSILON,
+        )
+        if (pool) {
+          pool.length += length
+          pool.maxElevation = Math.max(pool.maxElevation, maxElev)
+          if (slabId < pool.slabId) pool.slabId = slabId
+          return
+        }
+        flatCarryPools.push({ slabId, length, maxElevation: maxElev, flatElevation: flatElev })
+        return
+      }
+      const existing = slopedCarry.get(slabId)
       if (existing) {
         existing.length += length
         existing.maxElevation = Math.max(existing.maxElevation, maxElev)
       } else {
-        slabCarry.set(slabId, { slabId, length, maxElevation: maxElev })
+        slopedCarry.set(slabId, { slabId, length, maxElevation: maxElev })
       }
     }
 
@@ -1276,8 +1315,21 @@ function computeWallSlabSupportUncached(
       u: number,
       v: number,
       mid: number,
-    ): { slabId: string; e0: number; e1: number } | null => {
-      let best: { slabId: string; e0: number; e1: number; midElev: number } | null = null
+    ): {
+      slabId: string
+      sloped: boolean
+      flatElevation: number
+      e0: number
+      e1: number
+    } | null => {
+      let best: {
+        slabId: string
+        sloped: boolean
+        flatElevation: number
+        e0: number
+        e1: number
+        midElev: number
+      } | null = null
       for (const c of pool) {
         if (!coversAt(c, pi, mid)) continue
         const midElev = elevAt(c, pi, mid)
@@ -1286,10 +1338,25 @@ function computeWallSlabSupportUncached(
           midElev > best.midElev + 1e-9 ||
           (Math.abs(midElev - best.midElev) <= 1e-9 && c.slab.id < best.slabId)
         ) {
-          best = { slabId: c.slab.id, e0: elevAt(c, pi, u), e1: elevAt(c, pi, v), midElev }
+          best = {
+            slabId: c.slab.id,
+            sloped: c.sloped,
+            flatElevation: c.elevation,
+            e0: elevAt(c, pi, u),
+            e1: elevAt(c, pi, v),
+            midElev,
+          }
         }
       }
-      return best ? { slabId: best.slabId, e0: best.e0, e1: best.e1 } : null
+      return best
+        ? {
+            slabId: best.slabId,
+            sloped: best.sloped,
+            flatElevation: best.flatElevation,
+            e0: best.e0,
+            e1: best.e1,
+          }
+        : null
     }
 
     for (let idx = 1; idx < coarseCuts.length; idx++) {
@@ -1348,34 +1415,46 @@ function computeWallSlabSupportUncached(
 
         let segE0: number
         let segE1: number
-        let segWinner: string | null = null
+        let segWinnerPick: {
+          slabId: string
+          sloped: boolean
+          flatElevation: number
+        } | null = null
         if (left && right) {
           const leftMid = (left.e0 + left.e1) / 2
           const rightMid = (right.e0 + right.e1) / 2
           if (leftMid <= rightMid) {
             segE0 = left.e0
             segE1 = left.e1
-            segWinner = left.slabId
+            segWinnerPick = left
           } else {
             segE0 = right.e0
             segE1 = right.e1
-            segWinner = right.slabId
+            segWinnerPick = right
           }
         } else if (left) {
           segE0 = left.e0
           segE1 = left.e1
-          segWinner = left.slabId
+          segWinnerPick = left
         } else if (right) {
           segE0 = right.e0
           segE1 = right.e1
-          segWinner = right.slabId
+          segWinnerPick = right
         } else if (center) {
           segE0 = Math.max(center.e0, levelBase)
           segE1 = Math.max(center.e1, levelBase)
-          segWinner = center.slabId
+          segWinnerPick = center
         } else {
           segE0 = levelBase
           segE1 = levelBase
+        }
+
+        if (segWinnerPick) {
+          const prevCarried = carriedMaxBySlab[segWinnerPick.slabId]
+          const segHigh = Math.max(segE0, segE1)
+          if (prevCarried === undefined || segHigh > prevCarried) {
+            carriedMaxBySlab[segWinnerPick.slabId] = segHigh
+          }
         }
 
         appendSlopedBaseSegment(faceDatum.a, u, v, left ? left.e0 : segE0, left ? left.e1 : segE1)
@@ -1416,20 +1495,52 @@ function computeWallSlabSupportUncached(
               })
 
         if (electPool === normCandidates) {
-          if (segWinner) recordCarry(segWinner, v - u, Math.max(segE0, segE1))
+          if (segWinnerPick) {
+            recordCarry(
+              segWinnerPick.slabId,
+              segWinnerPick.sloped,
+              v - u,
+              Math.max(segE0, segE1),
+              segWinnerPick.flatElevation,
+            )
+          }
         } else {
           const eCenter = pickHighest(electPool, 0, u, v, mid)
           const eLeft = polylines.length >= 3 ? pickHighest(electPool, 1, u, v, mid) : null
           const eRight = polylines.length >= 3 ? pickHighest(electPool, 2, u, v, mid) : null
           if (eLeft && eRight) {
             const pick = (eLeft.e0 + eLeft.e1) / 2 <= (eRight.e0 + eRight.e1) / 2 ? eLeft : eRight
-            recordCarry(pick.slabId, v - u, Math.max(pick.e0, pick.e1))
+            recordCarry(
+              pick.slabId,
+              pick.sloped,
+              v - u,
+              Math.max(pick.e0, pick.e1),
+              pick.flatElevation,
+            )
           } else if (eLeft) {
-            recordCarry(eLeft.slabId, v - u, Math.max(eLeft.e0, eLeft.e1))
+            recordCarry(
+              eLeft.slabId,
+              eLeft.sloped,
+              v - u,
+              Math.max(eLeft.e0, eLeft.e1),
+              eLeft.flatElevation,
+            )
           } else if (eRight) {
-            recordCarry(eRight.slabId, v - u, Math.max(eRight.e0, eRight.e1))
+            recordCarry(
+              eRight.slabId,
+              eRight.sloped,
+              v - u,
+              Math.max(eRight.e0, eRight.e1),
+              eRight.flatElevation,
+            )
           } else if (eCenter) {
-            recordCarry(eCenter.slabId, v - u, Math.max(eCenter.e0, eCenter.e1, levelBase))
+            recordCarry(
+              eCenter.slabId,
+              eCenter.sloped,
+              v - u,
+              Math.max(eCenter.e0, eCenter.e1, levelBase),
+              eCenter.flatElevation,
+            )
           }
         }
       }
@@ -1441,7 +1552,7 @@ function computeWallSlabSupportUncached(
     } else {
       let majority: SlabCarry | null = null
       let best: SlabCarry | null = null
-      for (const carry of slabCarry.values()) {
+      for (const carry of [...flatCarryPools, ...slopedCarry.values()]) {
         if (carry.length >= WALL_SLAB_SUPPORT_MAJORITY - 1e-6) {
           if (!majority || carry.maxElevation > majority.maxElevation) majority = carry
         }
@@ -1768,7 +1879,13 @@ function computeWallSlabSupportUncached(
   const bottom = (segments: WallSlabSupportSegment[]) =>
     resolveWallFaceBottom(segments, baseSegments, elevation)
   return Object.defineProperties(
-    { elevation, electedSlabId, baseElevation, baseSegments },
+    {
+      elevation,
+      electedSlabId,
+      baseElevation,
+      baseSegments,
+      ...(carriedMaxBySlab ? { carriedMaxBySlab } : {}),
+    },
     {
       faceDatum: { get: datum },
       faceBottom: { get: () => (faceBottom ??= { a: bottom(datum().a), b: bottom(datum().b) }) },

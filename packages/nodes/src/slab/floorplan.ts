@@ -315,7 +315,7 @@ function findSlopeArrowAnchor(
     centerCandidate.chordLen >= desiredLen * 1.25 &&
     centerCandidate.perpClearance >= 0.15
   ) {
-    return { x: cx, z: cz, chordLen: centerCandidate.chordLen }
+    return { x: centerCandidate.x, z: centerCandidate.z, chordLen: centerCandidate.chordLen }
   }
 
   let best = centerCandidate

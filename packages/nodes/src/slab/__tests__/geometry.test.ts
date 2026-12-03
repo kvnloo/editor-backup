@@ -563,3 +563,40 @@ test('2D floorplan slope arrow avoids interior holes and stays inside concave L-
     expect(inBottomArm || inLeftArm).toBe(true)
   }
 })
+
+test('2D floorplan slope arrow uses validated chord midpoint rather than raw outer centroid when a hole sits off-center', () => {
+  const slab = SlabNode.parse({
+    id: 'slab_hole_offset',
+    polygon: [
+      [0, 0],
+      [10, 0],
+      [10, 10],
+      [0, 10],
+    ],
+    holes: [
+      [
+        [5.2, 4],
+        [7.5, 4],
+        [7.5, 6],
+        [5.2, 6],
+      ],
+    ],
+    elevation: 0.1,
+    thickness: 0.15,
+    slope: { direction: 0, pitch: 10 },
+  })
+  const ctx = geometryContext(SiteNode.parse({ id: 'site_fp_offset' }))
+  const plan = buildSlabFloorplan(slab, ctx)
+  const paths = plan?.kind === 'group' ? plan.children.filter((c) => c.kind === 'path') : []
+  expect(paths.length).toBe(2)
+  const m = /^M ([-\d.e+]+) ([-\d.e+]+) L ([-\d.e+]+) ([-\d.e+]+)/.exec(paths[1]!.d)
+  if (!m) throw new Error(`Unexpected arrow path: ${paths[1]!.d}`)
+  const start: [number, number] = [Number(m[1]), Number(m[2])]
+  const end: [number, number] = [Number(m[3]), Number(m[4])]
+  for (const [x, z] of [start, end]) {
+    const inHole = x > 5.2 + 1e-3 && x < 7.5 - 1e-3 && z > 4 + 1e-3 && z < 6 - 1e-3
+    expect(inHole).toBe(false)
+  }
+  const midX = (start[0] + end[0]) / 2
+  expect(midX).toBeLessThan(4.5)
+})

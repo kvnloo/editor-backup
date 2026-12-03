@@ -10,6 +10,7 @@ import {
   intersectRayWithSlabPlane,
   MAX_SLAB_SLOPE_DEGREES,
   SlabNode,
+  sampleSlabSlopePlane,
   slabSlopeEqual,
 } from '../../index'
 
@@ -225,5 +226,27 @@ describe('SlabNode slope schema & pure plane math', () => {
     expect(slabSlopeEqual({ direction: 0, pitch: 5 }, { direction: 0, pitch: 5 })).toBe(true)
     expect(slabSlopeEqual({ direction: 0, pitch: 5 }, { direction: 90, pitch: 5 })).toBe(false)
     expect(slabSlopeEqual({ direction: 0, pitch: 5 }, undefined)).toBe(false)
+  })
+
+  test('normalizes huge finite directions like Number.MAX_VALUE before radians conversion (no NaN)', () => {
+    const slab = SlabNode.parse({
+      id: 'slab_max_dir',
+      polygon: [
+        [0, 0],
+        [4, 0],
+        [4, 2],
+        [0, 2],
+      ],
+      elevation: 0.1,
+      thickness: 0.15,
+      slope: { direction: Number.MAX_VALUE, pitch: 15 },
+    })
+    const plane = getSlabSlopePlane(slab)
+    expect(Number.isFinite(plane.dirX)).toBe(true)
+    expect(Number.isFinite(plane.dirZ)).toBe(true)
+    expect(Number.isFinite(plane.maxTop)).toBe(true)
+    expect(Number.isFinite(sampleSlabSlopePlane(plane, 2, 1))).toBe(true)
+    const normal = getSlabSurfaceNormal(slab)
+    expect(normal.every(Number.isFinite)).toBe(true)
   })
 })

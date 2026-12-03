@@ -13,7 +13,7 @@ import type { AnyNode, AnyNodeId, LevelNode, SiteNode, SlabNode, WallNode } from
 import { getLevelBelow } from '../../services/storey'
 import useLiveTerrain from '../../store/use-live-terrain'
 import useScene from '../../store/use-scene'
-import { slabSlopeEqual } from '../../systems/slab/slab-slope'
+import { hasSlabSlope, slabSlopeEqual } from '../../systems/slab/slab-slope'
 import { getFloorPlacedFootprints } from './floor-placed-elevation'
 import {
   itemOverlapsPolygon,
@@ -443,7 +443,11 @@ export function markSlabChangeDependents(
     markNodesOverlappingSlab(previous, nodes, markDirty, previousNodes)
     markNodesOverlappingSlab(next, nodes, markDirty)
   }
-  if (next.elevation !== previous.elevation || !slabSlopeEqual(next.slope, previous.slope)) {
+  if (
+    next.elevation !== previous.elevation ||
+    !slabSlopeEqual(next.slope, previous.slope) ||
+    (next.polygon !== previous.polygon && (hasSlabSlope(next) || hasSlabSlope(previous)))
+  ) {
     markDeckAttachedStairs(next.id, nodes, markDirty)
   }
   if (

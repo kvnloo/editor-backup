@@ -1,11 +1,12 @@
 import {
   getRenderableSlabPolygon,
-  getSlabElevationAtPoint,
+  getSlabSlopePlane,
   type PolygonPoint2D,
   pointInPolygon2D,
   polygonsIntersect,
   type SlabNode,
   type SlabPolygonContext,
+  sampleSlabSlopePlane,
   subtractPolygonsFromPolygon,
 } from '@pascal-app/core'
 import * as THREE from 'three'
@@ -119,7 +120,8 @@ function generateSolidSlabGeometry(
   const elevation = slabNode.elevation ?? 0.05
   const thickness = slabNode.thickness ?? 0.05
   const bottom = elevation - thickness
-  const topAt = (x: number, z: number) => getSlabElevationAtPoint(slabNode, x, z)
+  const slopePlane = getSlabSlopePlane(slabNode)
+  const topAt = (x: number, z: number) => sampleSlabSlopePlane(slopePlane, x, z)
   const slabBottomAt = (x: number, z: number) => topAt(x, z) - thickness
   const bottomAt = (x: number, z: number) => {
     const slabBottom = slabBottomAt(x, z)

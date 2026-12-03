@@ -13,8 +13,7 @@ import {
   getLevelElevations,
   getMaterialPresetByRef,
   getRenderableSlabPolygon,
-  getSlabBottomElevationAtPoint,
-  getSlabElevationAtPoint,
+  getSlabSlopePlane,
   hasSlabSlope,
   intersection,
   isDeckSlab,
@@ -36,6 +35,7 @@ import {
   SLAB_TOP_SLOT_DEFAULT,
   type SlabNode,
   type SlabSlotId,
+  sampleSlabSlopePlane,
   slabPolygonContextFromGeometry,
   surfaceHeightAt,
   terrainFieldOf,
@@ -265,7 +265,11 @@ function buildSlabTerrainFillGeometry(
   }
 
   const topY = hasSlabSlope(node)
-    ? points.map(([x, z]) => getSlabBottomElevationAtPoint(node, x, z))
+    ? (() => {
+        const plane = getSlabSlopePlane(node)
+        const thickness = node.thickness ?? 0.05
+        return points.map(([x, z]) => sampleSlabSlopePlane(plane, x, z) - thickness)
+      })()
     : node.elevation - node.thickness
   const localPoints = points.map(([x, z]) => ({ x, z }))
   const bottomY = points.map(([x, z], index) => {
@@ -586,7 +590,10 @@ export function buildSlabGeometry(
     }
   }
   const railingGroundAt = hasSlabSlope(node)
-    ? (x: number, z: number) => getSlabElevationAtPoint(node, x, z) - elevation
+    ? (() => {
+        const plane = getSlabSlopePlane(node)
+        return (x: number, z: number) => sampleSlabSlopePlane(plane, x, z) - elevation
+      })()
     : undefined
   for (const [index, segment] of (node.railing ?? []).entries()) {
     const geometries = generateFenceSlotGeometries(

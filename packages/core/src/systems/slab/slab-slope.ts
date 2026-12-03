@@ -80,7 +80,7 @@ export function getSlabSlopePlane(slab: SlabSlopeInput): SlabSlopePlane {
   }
 
   const pitch = Math.min(Math.max(slab.slope!.pitch, 0), MAX_SLAB_SLOPE_DEGREES)
-  const dirRad = ((slab.slope!.direction ?? 0) * Math.PI) / 180
+  const dirRad = (normalizeSlabSlopeDirection(slab.slope!.direction ?? 0) * Math.PI) / 180
   const dirX = Math.cos(dirRad)
   const dirZ = Math.sin(dirRad)
   const grade = Math.tan((pitch * Math.PI) / 180)
@@ -109,11 +109,15 @@ export function getSlabSlopePlane(slab: SlabSlopeInput): SlabSlopePlane {
   }
 }
 
-export function getSlabElevationAtPoint(slab: SlabSlopeInput, x: number, z: number): number {
-  const plane = getSlabSlopePlane(slab)
+/** Constant-time walking-surface height sample against a precomputed `SlabSlopePlane`. */
+export function sampleSlabSlopePlane(plane: SlabSlopePlane, x: number, z: number): number {
   if (!plane.sloped) return plane.minTop
   const proj = Math.min(Math.max(x * plane.dirX + z * plane.dirZ, plane.minProj), plane.maxProj)
   return plane.minTop + (proj - plane.minProj) * plane.grade
+}
+
+export function getSlabElevationAtPoint(slab: SlabSlopeInput, x: number, z: number): number {
+  return sampleSlabSlopePlane(getSlabSlopePlane(slab), x, z)
 }
 
 export function getSlabBottomElevationAtPoint(slab: SlabSlopeInput, x: number, z: number): number {

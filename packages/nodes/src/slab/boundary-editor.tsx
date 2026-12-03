@@ -1,10 +1,11 @@
 'use client'
 
 import {
-  getSlabElevationAtPoint,
+  getSlabSlopePlane,
   hasSlabSlope,
   resolveLevelId,
   type SlabNode,
+  sampleSlabSlopePlane,
   useLiveNodeOverrides,
   useScene,
 } from '@pascal-app/core'
@@ -160,9 +161,10 @@ export const SlabBoundaryEditor: React.FC<{ slabId: SlabNode['id'] }> = ({ slabI
   )
 
   const slabHasSlope = Boolean(slab && hasSlabSlope(slab))
+  const slopePlane = slabHasSlope && slab ? getSlabSlopePlane(slab) : null
   const sampleSlabSurfaceHeight = useCallback(
-    (x: number, z: number) => (slab ? getSlabElevationAtPoint(slab, x, z) : 0),
-    [slab],
+    (x: number, z: number) => (slopePlane ? sampleSlabSlopePlane(slopePlane, x, z) : 0),
+    [slopePlane],
   )
 
   if (!slab?.polygon || slab.polygon.length < 3) return null
