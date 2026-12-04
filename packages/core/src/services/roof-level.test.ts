@@ -282,6 +282,76 @@ describe('roofsOver', () => {
     expect(roofsOver(nodes, 'level_g')).toEqual([])
   })
 
+  test('the lowest segment base includes the porch roof container offset', () => {
+    const nodes = wingHouse([['roof_porch', 'level_1', 9, 0.1532, 6]])
+    // The classification threshold sits between the segment alone and its composed height.
+    nodes.level_1 = { ...(nodes.level_1 as LevelNode), height: 5 }
+    const roof = nodes.roof_porch as RoofNode
+    const segment = nodes[roof.children[0]!] as RoofSegmentNode
+    nodes[segment.id] = { ...segment, position: [1.216, 2.44, 3.416] }
+    expect(coveredStoreyId(nodes, roof)).toBe('level_1')
+    const low = RoofSegmentNode.parse({ parentId: roof.id, position: [0, 0, 0] })
+    nodes[low.id] = low
+    expect(coveredStoreyId(nodes, { ...roof, children: [...roof.children, low.id] })).toBe(
+      'level_g',
+    )
+  })
+
+  test('a low porch covers ground above a support or imported foundation, unless it is a basement', () => {
+    for (const [metadata, foundation, expected] of [
+      [{ role: 'support' }, 'basement', 'level_1'],
+      [{ homeDesigner: 'foundation' }, 'crawlspace', 'level_1'],
+      [{ homeDesigner: 'foundation' }, 'basement', 'level_g'],
+    ] as const) {
+      const nodes = wingHouse([['roof_porch', 'level_1', 9, 0.1532, 6]])
+      nodes.level_g = { ...(nodes.level_g as LevelNode), metadata }
+      nodes.building_h = {
+        ...(nodes.building_h as BuildingNode),
+        metadata: { foundation: { type: foundation } },
+      }
+      expect(coveredStoreyId(nodes, nodes.roof_porch as RoofNode)).toBe(expected)
+    }
+
+    // Real Home Designer scenes leave foundation metadata null and publish the real type on
+    // home-designer:project (while building.metadata.foundation.type is 'raised' even for basements).
+    for (const [publishedType, buildingType, expected] of [
+      ['slab', 'slab', 'level_1'],
+      ['raised', 'raised', 'level_1'],
+      ['basement', 'raised', 'level_g'],
+    ] as const) {
+      const nodes = wingHouse([['roof_porch', 'level_1', 9, 0.1532, 6]])
+      nodes.level_g = { ...(nodes.level_g as LevelNode), metadata: {} }
+      nodes.building_h = {
+        ...(nodes.building_h as BuildingNode),
+        metadata: { foundation: { type: buildingType } },
+      }
+      nodes.hdproject_1 = {
+        id: 'hdproject_1',
+        type: 'home-designer:project',
+        settings: {
+          foundation: {
+            type: publishedType,
+            published: {
+              building_h: {
+                type: publishedType,
+                floor: buildingType,
+                groundLevelId: 'level_1',
+                foundationLevelId: 'level_g',
+              },
+            },
+          },
+        },
+      } as unknown as AnyNode
+      nodes.hdseat_ground = {
+        id: 'hdseat_ground',
+        type: 'home-designer:foundation-seat',
+        parentId: 'level_1',
+        foundationLevelId: 'level_g',
+      } as unknown as AnyNode
+      expect(coveredStoreyId(nodes, nodes.roof_porch as RoofNode)).toBe(expected)
+    }
+  })
+
   // A porch roof drawn by hand stands on the upper storey, by the rule, at its floor: it covered
   // the upper storey too, so create_roof refused the house's own roof as roof_exists.
   test("a lower wing's roof on the storey above covers the storey below, not that one", () => {
